@@ -66,7 +66,9 @@ async function SimulationLoader({
   );
 }
 
-export default function PlaySlugPage(props: PageProps<"/play/[slug]">) {
+export default function PlaySlugPage(props: {
+  params: Promise<{ slug: string }>;
+}) {
   return (
     <Suspense
       fallback={

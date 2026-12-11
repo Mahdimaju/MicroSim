@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import type { Difficulty, ModuleCategory, ModuleRecord } from "@/lib/types";
@@ -33,34 +33,31 @@ export default function AdminPage() {
   const [starHint, setStarHint] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const loadAdmin = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const [dashRes, modRes] = await Promise.all([
-        fetch("/api/dashboard"),
-        fetch("/api/modules"),
-      ]);
-      const dash = await dashRes.json();
-      const modData = await modRes.json();
-
-      if (dash.user?.role === "ADMIN") {
-        setAuthorized(true);
-        setMetrics(dash.admin_metrics);
-        setModules(modData.modules ?? []);
-      } else {
-        setAuthorized(false);
-      }
-    } catch {
-      setErrorMsg("Gagal memuat data panel admin.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    loadAdmin();
-  }, [loadAdmin]);
+    let active = true;
+    Promise.all([fetch("/api/dashboard"), fetch("/api/modules")])
+      .then(async ([dashRes, modRes]) => {
+        const dash = await dashRes.json();
+        const modData = await modRes.json();
+        if (!active) return;
+        if (dash.user?.role === "ADMIN") {
+          setAuthorized(true);
+          setMetrics(dash.admin_metrics);
+          setModules(modData.modules ?? []);
+        } else {
+          setAuthorized(false);
+        }
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setErrorMsg("Gagal memuat data panel admin.");
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleTogglePremium(mod: ModuleRecord) {
     setFeedbackMsg(null);

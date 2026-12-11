@@ -75,28 +75,39 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"modules" | "history">("modules");
 
-  const loadDashboard = useCallback(async () => {
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const loadDashboard = useCallback(() => {
     setLoading(true);
     setError(null);
-    try {
-      const res = await fetch("/api/dashboard");
-      if (!res.ok) throw new Error("Gagal memuat data progres dari server.");
-      const json = (await res.json()) as DashboardPayload;
-      setData(json);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Terjadi gangguan jaringan saat memuat dashboard."
-      );
-    } finally {
-      setLoading(false);
-    }
+    setReloadTick((n) => n + 1);
   }, []);
 
   useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
+    let active = true;
+    fetch("/api/dashboard")
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Gagal memuat data progres dari server.");
+        return (await res.json()) as DashboardPayload;
+      })
+      .then((json) => {
+        if (!active) return;
+        setData(json);
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Terjadi gangguan jaringan saat memuat dashboard."
+        );
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadTick]);
 
   return (
     <>
