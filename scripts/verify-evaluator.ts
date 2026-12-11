@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
 import {
+  hashPassword,
+  signToken,
+  signWebhookPayload,
+  verifyPassword,
+  verifyToken,
+  verifyWebhookSignature,
+} from "../lib/crypto.ts";
+import {
   computeAdaptiveAction,
   detectFillerWords,
   evaluateLocally,
@@ -9,7 +17,25 @@ import { SEED_MODULES } from "../lib/modules-seed.ts";
 
 const hrdModule = SEED_MODULES[0];
 
-// 1. Adaptive threshold boundaries
+// 1. Seeded module integrity & zero em-dash guard
+assert.ok(SEED_MODULES.length >= 8, "Expected at least 8 seeded modules");
+for (const mod of SEED_MODULES) {
+  assert.ok(mod.slug.length > 0 && mod.title.length > 0);
+  assert.ok(!mod.title.includes("\u2014"), `Em dash found in ${mod.slug} title`);
+  assert.ok(!mod.summary.includes("\u2014"), `Em dash found in ${mod.slug} summary`);
+  assert.ok(
+    !mod.initial_question.includes("\u2014"),
+    `Em dash found in ${mod.slug} initial_question`
+  );
+  if (!mod.coming_soon) {
+    assert.ok(mod.rubric_schema.keywords.length >= 5, `${mod.slug} needs >=5 rubric keywords`);
+    assert.ok(mod.rubric_schema.followups.LEVEL_UP.length >= 1);
+    assert.ok(mod.rubric_schema.followups.MAINTAIN.length >= 1);
+    assert.ok(mod.rubric_schema.followups.REINFORCE.length >= 1);
+  }
+}
+
+// 2. Adaptive threshold boundaries (design.md Section 4.2)
 assert.equal(computeAdaptiveAction(80), "LEVEL_UP");
 assert.equal(computeAdaptiveAction(95), "LEVEL_UP");
 assert.equal(computeAdaptiveAction(79), "MAINTAIN");
@@ -17,17 +43,17 @@ assert.equal(computeAdaptiveAction(60), "MAINTAIN");
 assert.equal(computeAdaptiveAction(59), "REINFORCE");
 assert.equal(computeAdaptiveAction(20), "REINFORCE");
 
-// 2. Difficulty ladder clamping
+// 3. Difficulty ladder clamping
 assert.equal(stepDifficulty("Pemula", "LEVEL_UP"), "Menengah");
 assert.equal(stepDifficulty("Senior", "LEVEL_UP"), "Senior");
 assert.equal(stepDifficulty("Pemula", "REINFORCE"), "Pemula");
 assert.equal(stepDifficulty("Senior", "REINFORCE"), "Menengah");
 
-// 3. Filler word detection
+// 4. Filler word detection
 const fillers = detectFillerWords("Eee jadi kayaknya saya gitu sih, apa ya, anu.");
 assert.ok(fillers.length >= 4, `Expected >=4 filler detections, got ${fillers.length}`);
 
-// 4. Weak short answer triggers REINFORCE (<60)
+// 5. Weak short answer triggers REINFORCE (<60)
 const weakResult = evaluateLocally({
   module: hrdModule,
   questionText: hrdModule.initial_question,
@@ -41,7 +67,7 @@ assert.ok(
 );
 assert.equal(weakResult.evaluation.next_difficulty_action, "REINFORCE");
 
-// 5. Structured STAR answer with metrics triggers LEVEL_UP (>=80)
+// 6. Structured STAR answer with metrics triggers LEVEL_UP (>=80)
 const strongResult = evaluateLocally({
   module: hrdModule,
   questionText: hrdModule.initial_question,
@@ -57,7 +83,23 @@ assert.ok(
 assert.equal(strongResult.evaluation.next_difficulty_action, "LEVEL_UP");
 assert.equal(strongResult.evaluation.filler_words_detected.length, 0);
 
-console.log("OK: adaptive evaluator self-check passed", {
+// 7. Password hashing, signed session tokens, and HMAC webhook verification
+const hashed = hashPassword("rahasia123");
+assert.equal(verifyPassword("rahasia123", hashed), true);
+assert.equal(verifyPassword("salah999", hashed), false);
+
+const signed = signToken("user-123");
+assert.equal(verifyToken(signed), "user-123");
+assert.equal(verifyToken(`${signed}x`), null);
+
+const webhookBody = JSON.stringify({ external_id: "LC-TEST-01", status: "PAID" });
+const validSig = signWebhookPayload(webhookBody);
+assert.equal(verifyWebhookSignature(webhookBody, validSig), true);
+assert.equal(verifyWebhookSignature(webhookBody, "0000bad"), false);
+assert.equal(verifyWebhookSignature(`${webhookBody} `, validSig), false);
+
+console.log("OK: all core logic self-checks passed", {
+  modulesChecked: SEED_MODULES.length,
   weakScore: weakResult.evaluation.scores.overall,
   strongScore: strongResult.evaluation.scores.overall,
 });
